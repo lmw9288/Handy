@@ -1,7 +1,7 @@
 import SwiftUI
-import Security
 
 struct PasswordToolView: View {
+    @EnvironmentObject private var appState: AppState
     @State private var length: Double = 16
     @State private var useUpper = true
     @State private var useLower = true
@@ -11,12 +11,14 @@ struct PasswordToolView: View {
     @State private var count = 1
     @State private var passwords: [String] = []
     @State private var error = ""
+    @State private var copiedFeedback = false
 
     private let upperSet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     private let lowerSet = "abcdefghijklmnopqrstuvwxyz"
     private let digitSet = "0123456789"
     private let symbolSet = "!@#$%^&*()-_=+[]{}<>?/~"
     private let ambiguous = Set("Il1O0|")
+    private let lengthPresets = [8, 12, 16, 24, 32]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -24,21 +26,27 @@ struct PasswordToolView: View {
 
             GroupBox("选项") {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Text("长度：\(Int(length))")
                             .font(.callout.monospacedDigit())
-                            .frame(width: 70, alignment: .leading)
+                            .frame(width: 72, alignment: .leading)
                         Slider(value: $length, in: 4...64, step: 1)
-                            .frame(maxWidth: 360)
+                            .frame(maxWidth: 280)
                         Stepper("", value: $length, in: 4...64)
                             .labelsHidden()
+                        Divider().frame(height: 16)
+                        ForEach(lengthPresets, id: \.self) { p in
+                            Button("\(p)") { length = Double(p) }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
                     }
                     HStack(spacing: 18) {
                         Toggle("大写 A-Z", isOn: $useUpper).toggleStyle(.checkbox)
                         Toggle("小写 a-z", isOn: $useLower).toggleStyle(.checkbox)
                         Toggle("数字 0-9", isOn: $useDigits).toggleStyle(.checkbox)
                         Toggle("符号 !@#$…", isOn: $useSymbols).toggleStyle(.checkbox)
-                        Toggle("排除易混淆字符 (I l 1 O 0 |)", isOn: $excludeAmbiguous).toggleStyle(.checkbox)
+                        Toggle("排除易混淆 (I l 1 O 0 |)", isOn: $excludeAmbiguous).toggleStyle(.checkbox)
                     }
                     HStack(spacing: 12) {
                         Text("生成数量")
@@ -52,10 +60,24 @@ struct PasswordToolView: View {
                         Button {
                             generate()
                         } label: {
-                            Label("生成", systemImage: "arrow.triangle.2.circlepath")
+                            Label("重新生成", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(.bordered)
+                        .keyboardShortcut(appState.selection == .password ? KeyboardShortcut("g", modifiers: .command) : nil)
+
+                        Button {
+                            generate()
+                            if !passwords.isEmpty {
+                                copyText(passwords.joined(separator: "\n"))
+                                copiedFeedback = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copiedFeedback = false }
+                            }
+                        } label: {
+                            Label(copiedFeedback ? "已生成并复制" : "生成并复制",
+                                  systemImage: copiedFeedback ? "checkmark" : "doc.on.doc")
                         }
                         .buttonStyle(.borderedProminent)
-                        .keyboardShortcut("g", modifiers: .command)
+
                         CopyButton(text: passwords.joined(separator: "\n"))
                             .buttonStyle(.bordered)
                     }
@@ -84,10 +106,13 @@ struct PasswordToolView: View {
                             .background(Color(nsColor: .textBackgroundColor))
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
-                        HStack(spacing: 8) {
+                        HStack(spacing: 10) {
                             Text("强度：")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
+                            ProgressView(value: min(entropy / 128.0, 1.0))
+                                .tint(strength.color)
+                                .frame(width: 160)
                             Text(strength.label)
                                 .font(.callout.bold())
                                 .foregroundStyle(strength.color)
@@ -101,7 +126,7 @@ struct PasswordToolView: View {
                 }
             }
 
-            Text("使用 SecRandomCopyBytes（系统加密级随机源）生成，保证每个勾选的字符类至少出现一次；熵按 长度 × log₂(字符池大小) 估算。")
+            Text("修改任意选项会自动重新生成。使用 SecRandomCopyBytes 加密级随机源，保证每种已勾选字符至少出现一次。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -109,6 +134,13 @@ struct PasswordToolView: View {
         }
         .padding(16)
         .onAppear { if passwords.isEmpty { generate() } }
+        .onChange(of: length) { _, _ in generate() }
+        .onChange(of: useUpper) { _, _ in generate() }
+        .onChange(of: useLower) { _, _ in generate() }
+        .onChange(of: useDigits) { _, _ in generate() }
+        .onChange(of: useSymbols) { _, _ in generate() }
+        .onChange(of: excludeAmbiguous) { _, _ in generate() }
+        .onChange(of: count) { _, _ in generate() }
     }
 
     // MARK: - 生成逻辑
@@ -153,35 +185,20 @@ struct PasswordToolView: View {
         var result: [String] = []
         for _ in 0..<count {
             var chars: [Character] = []
-            // 每个字符类至少一个
             for cls in classes.prefix(len) {
-                chars.append(Array(cls)[secureRandom(below: cls.count)])
+                let arr = Array(cls)
+                chars.append(arr[secureRandomInt(below: arr.count)])
             }
             while chars.count < len {
-                chars.append(pool[secureRandom(below: pool.count)])
+                chars.append(pool[secureRandomInt(below: pool.count)])
             }
-            // Fisher–Yates 洗牌（同样使用加密级随机）
             if chars.count > 1 {
                 for i in stride(from: chars.count - 1, to: 0, by: -1) {
-                    chars.swapAt(i, secureRandom(below: i + 1))
+                    chars.swapAt(i, secureRandomInt(below: i + 1))
                 }
             }
             result.append(String(chars))
         }
         passwords = result
-    }
-
-    /// 加密级均匀随机整数 [0, n)，拒绝采样消除取模偏差
-    private func secureRandom(below n: Int) -> Int {
-        precondition(n > 0)
-        let ub = UInt32(n)
-        let min = (UInt32(0) &- ub) % ub  // 2^32 mod n
-        var r: UInt32 = 0
-        repeat {
-            _ = withUnsafeMutableBytes(of: &r) {
-                SecRandomCopyBytes(kSecRandomDefault, 4, $0.baseAddress!)
-            }
-        } while r < min
-        return Int(r % ub)
     }
 }

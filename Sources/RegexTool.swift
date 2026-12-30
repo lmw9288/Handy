@@ -8,9 +8,30 @@ struct RegexToolView: View {
         let groups: [(String, String)]
     }
 
+    struct Preset: Identifiable {
+        let id = UUID()
+        let name: String
+        let pattern: String
+        let sample: String
+    }
+
+    private static let presets: [Preset] = [
+        Preset(name: "邮箱地址", pattern: #"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"#, sample: "联系我们：dev@example.com 或 support+1@handy.app"),
+        Preset(name: "中国手机号", pattern: #"1[3-9]\d{9}"#, sample: "电话：13800138000 / 15912345678 / 123456"),
+        Preset(name: "URL 链接", pattern: #"https?://[^\s<>"']+"#, sample: "访问 https://example.com/a?b=1 或 http://localhost:8080/api"),
+        Preset(name: "IPv4 地址", pattern: #"\b(?:\d{1,3}\.){3}\d{1,3}\b"#, sample: "内网 192.168.1.1，回环 127.0.0.1，网关 10.0.0.254"),
+        Preset(name: "日期 (YYYY-MM-DD)", pattern: #"(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})"#, sample: "发布日期：2026-12-30，上次更新：2026-01-05"),
+        Preset(name: "中文字符", pattern: #"[\u4e00-\u9fff]+"#, sample: "Hello 手边 Handy，原生 macOS 工具箱！"),
+        Preset(name: "整数 / 小数", pattern: #"-?\d+(?:\.\d+)?"#, sample: "温度 -3.5℃，数量 42，价格 19.99"),
+        Preset(name: "HTML 标签", pattern: #"<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>(.*?)</\1>"#, sample: "<div class=\"a\">内容</div><span>提示</span>"),
+        Preset(name: "双引号内容", pattern: #""([^"\\]*(?:\\.[^"\\]*)*)""#, sample: #"name="handy" desc="macOS \"toolkit\"""#)
+    ]
+
+    @EnvironmentObject private var appState: AppState
     @State private var pattern = ""
     @State private var testText = ""
     @State private var replacement = ""
+    @State private var showReplace = false
     @State private var ignoreCase = false
     @State private var dotAll = false
     @State private var multiline = false
@@ -22,6 +43,15 @@ struct RegexToolView: View {
     @State private var hasRun = false
     @State private var debouncer = Debouncer()
 
+    private var allMatchesText: String {
+        matches.map(\.text).joined(separator: "\n")
+    }
+
+    private var uniqueMatchesText: String {
+        var seen = Set<String>()
+        return matches.map(\.text).filter { seen.insert($0).inserted }.joined(separator: "\n")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ToolHeader(tool: .regex)
@@ -32,9 +62,21 @@ struct RegexToolView: View {
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
                 Text("/").font(.system(.body, design: .monospaced)).foregroundStyle(.secondary)
-                Toggle("i 忽略大小写", isOn: $ignoreCase).toggleStyle(.checkbox)
-                Toggle("s 点匹配换行", isOn: $dotAll).toggleStyle(.checkbox)
-                Toggle("m 多行", isOn: $multiline).toggleStyle(.checkbox)
+
+                Menu("常用模板") {
+                    ForEach(Self.presets) { preset in
+                        Button(preset.name) {
+                            pattern = preset.pattern
+                            if testText.isEmpty { testText = preset.sample }
+                            run()
+                        }
+                    }
+                }
+                .fixedSize()
+
+                Toggle("i", isOn: $ignoreCase).toggleStyle(.checkbox).help("忽略大小写")
+                Toggle("s", isOn: $dotAll).toggleStyle(.checkbox).help("点号匹配换行")
+                Toggle("m", isOn: $multiline).toggleStyle(.checkbox).help("多行模式（^/$ 匹配行首尾）")
             }
 
             if !error.isEmpty {
@@ -43,11 +85,18 @@ struct RegexToolView: View {
 
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("测试文本").font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Text("测试文本").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        PasteButton { s in testText = s }
+                            .buttonStyle(.borderless).font(.caption)
+                        Button("清空") { testText = "" }
+                            .buttonStyle(.borderless).font(.caption)
+                    }
                     MonoEditor(text: $testText, placeholder: "粘贴要测试的文本…")
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(hasRun ? "匹配高亮（共 \(matches.count) 处）" : "匹配高亮")
+                    Text(hasRun ? "匹配高亮（共 \(matches.count) 处，双色交替）" : "匹配高亮")
                         .font(.caption).foregroundStyle(.secondary)
                     ScrollView {
                         Text(highlighted)
@@ -64,15 +113,18 @@ struct RegexToolView: View {
 
             HStack(spacing: 8) {
                 Text("替换为").font(.callout).foregroundStyle(.secondary)
-                TextField("替换模板，支持 $1、$2、${name}（留空则删除匹配）", text: $replacement)
+                TextField("替换模板，支持 $1、$2、${name}", text: $replacement)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.body, design: .monospaced))
+                Toggle("预览替换", isOn: $showReplace)
+                    .toggleStyle(.checkbox)
+                    .font(.caption)
                 CopyButton(text: replacedText)
                     .buttonStyle(.bordered)
                     .disabled(!hasRun || !error.isEmpty)
             }
 
-            if hasRun && error.isEmpty {
+            if hasRun && error.isEmpty && (showReplace || !replacement.isEmpty) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("替换结果").font(.caption).foregroundStyle(.secondary)
                     ScrollView {
@@ -90,8 +142,15 @@ struct RegexToolView: View {
             }
 
             if !matches.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("匹配明细").font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("匹配明细（\(matches.count) 处）").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        CopyButton(text: allMatchesText, label: "复制全部匹配")
+                            .buttonStyle(.borderless).font(.caption)
+                        CopyButton(text: uniqueMatchesText, label: "去重复制")
+                            .buttonStyle(.borderless).font(.caption)
+                    }
                     List(matches) { m in
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 8) {
@@ -108,7 +167,7 @@ struct RegexToolView: View {
                         }
                         .padding(.vertical, 1)
                     }
-                    .frame(minHeight: 100, maxHeight: 180)
+                    .frame(minHeight: 110, maxHeight: 190)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
                 }
@@ -121,6 +180,10 @@ struct RegexToolView: View {
         .onChange(of: ignoreCase) { _, _ in run() }
         .onChange(of: dotAll) { _, _ in run() }
         .onChange(of: multiline) { _, _ in run() }
+        .onToolInput(.regex, appState: appState) { text in
+            testText = text
+            run()
+        }
     }
 
     private func run() {
@@ -142,7 +205,6 @@ struct RegexToolView: View {
             let full = NSRange(location: 0, length: ns.length)
             let results = re.matches(in: testText, options: [], range: full)
 
-            // 提取命名分组
             var names: [String] = []
             if let nameRe = try? NSRegularExpression(pattern: "\\(\\?<([A-Za-z_][A-Za-z0-9_]*)>") {
                 for m in nameRe.matches(in: pattern, range: NSRange(location: 0, length: (pattern as NSString).length)) {
@@ -174,7 +236,9 @@ struct RegexToolView: View {
                 if m.range.length > 0,
                    let strRange = Range(m.range, in: testText),
                    let attrRange = Range(strRange, in: attr) {
-                    attr[attrRange].backgroundColor = .yellow.opacity(0.5)
+                    attr[attrRange].backgroundColor = idx % 2 == 0
+                        ? .yellow.opacity(0.45)
+                        : .cyan.opacity(0.35)
                 }
             }
             highlighted = attr

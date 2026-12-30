@@ -2,13 +2,30 @@ import SwiftUI
 import Security
 
 struct UUIDToolView: View {
+    enum ShortCharset: String, CaseIterable, Identifiable {
+        case base62 = "Base62"
+        case hex = "Hex"
+        case digits = "纯数字"
+        var id: String { rawValue }
+
+        var chars: [Character] {
+            switch self {
+            case .base62: return Array("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            case .hex:    return Array("0123456789abcdef")
+            case .digits: return Array("0123456789")
+            }
+        }
+    }
+
+    @EnvironmentObject private var appState: AppState
     @State private var count = 1
     @State private var uppercase = false
     @State private var stripHyphen = false
     @State private var wrapBraces = false
-    @State private var items: [String] = []
+    @State private var rawUUIDs: [UUID] = []
 
     @State private var shortLength: Double = 12
+    @State private var shortCharset: ShortCharset = .base62
     @State private var shortId = ""
 
     @State private var minValue = "1"
@@ -16,7 +33,15 @@ struct UUIDToolView: View {
     @State private var randomInt = ""
     @State private var intError = ""
 
-    private let base62 = Array("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    private var formattedItems: [String] {
+        rawUUIDs.map { uuid in
+            var s = uuid.uuidString.lowercased()
+            if stripHyphen { s = s.replacingOccurrences(of: "-", with: "") }
+            if uppercase { s = s.uppercased() }
+            if wrapBraces { s = "{" + s + "}" }
+            return s
+        }
+    }
 
     var body: some View {
         ScrollView {
@@ -25,7 +50,7 @@ struct UUIDToolView: View {
 
                 GroupBox("UUID v4") {
                     VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 16) {
+                        HStack(spacing: 14) {
                             Picker("数量", selection: $count) {
                                 ForEach([1, 3, 5, 10], id: \.self) { Text("\($0) 个").tag($0) }
                             }
@@ -42,11 +67,11 @@ struct UUIDToolView: View {
                                 Label("生成", systemImage: "arrow.triangle.2.circlepath")
                             }
                             .buttonStyle(.borderedProminent)
-                            CopyButton(text: items.joined(separator: "\n")).buttonStyle(.bordered)
+                            CopyButton(text: formattedItems.joined(separator: "\n")).buttonStyle(.bordered)
                         }
-                        if !items.isEmpty {
+                        if !formattedItems.isEmpty {
                             VStack(spacing: 4) {
-                                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                                ForEach(Array(formattedItems.enumerated()), id: \.offset) { _, item in
                                     HStack(spacing: 8) {
                                         Text(item)
                                             .font(.system(size: 14, design: .monospaced))
@@ -65,26 +90,36 @@ struct UUIDToolView: View {
                     .padding(6)
                 }
 
-                GroupBox("短 ID（Base62）") {
-                    HStack(spacing: 12) {
-                        Text("长度 \(Int(shortLength))")
-                            .font(.callout.monospacedDigit())
-                            .frame(width: 74, alignment: .leading)
-                        Slider(value: $shortLength, in: 4...40, step: 1)
-                            .frame(maxWidth: 260)
-                        Button("生成") {
-                            shortId = (0..<Int(shortLength))
-                                .map { _ in String(base62[secureRandom(below: base62.count)]) }
-                                .joined()
+                GroupBox("短 ID") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 12) {
+                            Text("长度 \(Int(shortLength))")
+                                .font(.callout.monospacedDigit())
+                                .frame(width: 68, alignment: .leading)
+                            Slider(value: $shortLength, in: 4...40, step: 1)
+                                .frame(maxWidth: 220)
+                            Picker("字符集", selection: $shortCharset) {
+                                ForEach(ShortCharset.allCases) { cs in Text(cs.rawValue).tag(cs) }
+                            }
+                            .pickerStyle(.segmented)
+                            .fixedSize()
+                            .labelsHidden()
+                            Button("生成") { generateShortID() }
+                                .buttonStyle(.bordered)
                         }
-                        .buttonStyle(.bordered)
                         if !shortId.isEmpty {
-                            Text(shortId)
-                                .font(.system(size: 15, design: .monospaced))
-                                .textSelection(.enabled)
-                            CopyButton(text: shortId, compact: true).buttonStyle(.borderless)
+                            HStack(spacing: 8) {
+                                Text(shortId)
+                                    .font(.system(size: 15, design: .monospaced))
+                                    .textSelection(.enabled)
+                                Spacer()
+                                CopyButton(text: shortId, compact: true).buttonStyle(.borderless)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(Color(nsColor: .textBackgroundColor))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
-                        Spacer()
                     }
                     .padding(6)
                 }
@@ -95,11 +130,13 @@ struct UUIDToolView: View {
                             Text("范围").font(.callout).foregroundStyle(.secondary)
                             TextField("最小", text: $minValue)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(width: 110)
+                                .frame(width: 130)
+                                .onSubmit { generateInt() }
                             Text("~").foregroundStyle(.secondary)
                             TextField("最大", text: $maxValue)
                                 .textFieldStyle(.roundedBorder)
-                                .frame(width: 110)
+                                .frame(width: 130)
+                                .onSubmit { generateInt() }
                             Button("生成") { generateInt() }
                                 .buttonStyle(.bordered)
                             if !randomInt.isEmpty {
@@ -117,67 +154,56 @@ struct UUIDToolView: View {
                     .padding(6)
                 }
 
-                Text("UUID 使用系统 `UUID()`（RFC 4122 v4，基于系统随机源）；短 ID 与随机整数使用 SecRandomCopyBytes 拒绝采样，避免取模偏差。")
+                Text("切换大小写 / 连字符 / 花括号选项会实时格式化当前 UUID（默认小写）；短 ID 与随机整数使用 SecRandomCopyBytes 拒绝采样，并支持完整 Int64 范围。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             .padding(16)
         }
-        .onAppear { if items.isEmpty { generateUUIDs() } }
+        .onAppear {
+            if rawUUIDs.isEmpty { generateUUIDs() }
+            if shortId.isEmpty { generateShortID() }
+            if randomInt.isEmpty { generateInt() }
+        }
+        .onChange(of: count) { _, _ in generateUUIDs() }
+        .onChange(of: shortLength) { _, _ in generateShortID() }
+        .onChange(of: shortCharset) { _, _ in generateShortID() }
     }
 
     private func generateUUIDs() {
-        items = (0..<count).map { _ in
-            var s = UUID().uuidString
-            if stripHyphen { s = s.replacingOccurrences(of: "-", with: "") }
-            if uppercase { s = s.uppercased() }
-            if wrapBraces { s = "{" + s + "}" }
-            return s
-        }
+        rawUUIDs = (0..<count).map { _ in UUID() }
+    }
+
+    private func generateShortID() {
+        let pool = shortCharset.chars
+        shortId = (0..<Int(shortLength))
+            .map { _ in String(pool[secureRandomInt(below: pool.count)]) }
+            .joined()
     }
 
     private func generateInt() {
         intError = ""
         randomInt = ""
-        guard let lo = Int64(minValue), let hi = Int64(maxValue) else {
-            intError = "请输入整数"
+        guard let lo = Int64(minValue.trimmingCharacters(in: .whitespaces)),
+              let hi = Int64(maxValue.trimmingCharacters(in: .whitespaces)) else {
+            intError = "请输入合法的 64 位整数"
             return
         }
         guard lo <= hi else {
             intError = "最小值不能大于最大值"
             return
         }
-        let span = UInt64(hi - lo) + 1
-        guard span > 0 else {
-            intError = "区间过大，无法精确取值"
-            return
-        }
-        let v = lo + Int64(secureRandomU64(below: span))
-        randomInt = String(v)
-    }
-
-    private func secureRandomU64(below n: UInt64) -> UInt64 {
-        guard n > 1 else { return 0 }
-        var buf = [UInt8](repeating: 0, count: 8)
-        var r: UInt64 = 0
-        let limit = (UInt64.max &- (n - 1)) % n   // 比该值小的需丢弃
-        repeat {
-            _ = SecRandomCopyBytes(kSecRandomDefault, 8, &buf)
-            r = buf.withUnsafeBytes { $0.load(as: UInt64.self) }
-        } while r < limit
-        return r % n
-    }
-
-    private func secureRandom(below n: Int) -> Int {
-        guard n > 1 else { return 0 }
-        let ub = UInt32(n)
-        let limit = (UInt32(0) &- ub) % ub
-        var r: UInt32 = 0
-        repeat {
+        // 使用无符号位模式相减，避免 lo < 0 且 hi > 0 时有符号溢出
+        let diff = UInt64(bitPattern: hi) &- UInt64(bitPattern: lo)
+        if diff == UInt64.max {
+            var r: UInt64 = 0
             _ = withUnsafeMutableBytes(of: &r) {
-                SecRandomCopyBytes(kSecRandomDefault, 4, $0.baseAddress!)
+                SecRandomCopyBytes(kSecRandomDefault, 8, $0.baseAddress!)
             }
-        } while r < limit
-        return Int(r % ub)
+            randomInt = String(Int64(bitPattern: r))
+        } else {
+            let offset = secureRandomUInt64(below: diff + 1)
+            randomInt = String(Int64(bitPattern: UInt64(bitPattern: lo) &+ offset))
+        }
     }
 }
