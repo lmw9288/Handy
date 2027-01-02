@@ -8,6 +8,7 @@ struct TextProcessToolView: View {
     @State private var prefix = ""
     @State private var suffix = ""
     @State private var inPlaceMode = false
+    @State private var undoStack: [String] = []
     @State private var inputStats = ""
     @State private var outputStats = ""
 
@@ -21,8 +22,21 @@ struct TextProcessToolView: View {
                     .toggleStyle(.checkbox)
                     .font(.caption)
                 Spacer()
-                Button("清空") { input = ""; output = "" }
-                    .buttonStyle(.bordered)
+                Button {
+                    if let prev = undoStack.popLast() {
+                        input = prev
+                        output = prev
+                    }
+                } label: {
+                    Label("撤销上一步", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(.bordered)
+                .disabled(undoStack.isEmpty)
+                Button("清空") {
+                    if !input.isEmpty { pushUndo(input) }
+                    input = ""; output = ""
+                }
+                .buttonStyle(.bordered)
             }
 
             // 大小写 / 命名转换
@@ -189,8 +203,17 @@ struct TextProcessToolView: View {
         }
     }
 
+    private func pushUndo(_ snapshot: String) {
+        if undoStack.last == snapshot { return }
+        undoStack.append(snapshot)
+        if undoStack.count > 20 { undoStack.removeFirst() }
+    }
+
     private func apply(_ transform: (String) -> String) {
         let res = transform(input)
+        if inPlaceMode && res != input {
+            pushUndo(input)
+        }
         output = res
         if inPlaceMode {
             input = res

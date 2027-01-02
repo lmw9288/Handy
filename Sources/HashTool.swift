@@ -185,8 +185,21 @@ struct HashToolView: View {
                 }
             }
 
-            GroupBox("摘要结果") {
+            GroupBox {
                 VStack(spacing: 4) {
+                    HStack {
+                        Text("摘要结果")
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        if !results.isEmpty {
+                            CopyButton(
+                                text: results.map { "\($0.name): \($0.value)" }.joined(separator: "\n"),
+                                label: "复制全部"
+                            )
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                        }
+                    }
                     if results.isEmpty {
                         Text(isComputing ? "正在计算文件摘要…" : "输入文本或拖入文件后自动计算")
                             .font(.callout)

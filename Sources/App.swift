@@ -6,7 +6,7 @@ struct HandyApp: App {
     @StateObject private var appState = AppState()
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("手边 · Handy", id: "main") {
             ContentView()
                 .environmentObject(appState)
         }
@@ -50,6 +50,91 @@ struct HandyApp: App {
                 .keyboardShortcut("0", modifiers: .command)
             }
         }
+
+        MenuBarExtra("手边", systemImage: "wrench.and.screwdriver") {
+            MenuBarContent()
+                .environmentObject(appState)
+        }
+        .menuBarExtraStyle(.menu)
+    }
+}
+
+struct MenuBarContent: View {
+    @EnvironmentObject private var appState: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Button("打开手边主窗口") {
+            activateWindow()
+        }
+        Button("智能粘贴并跳转 (⌘⇧V)") {
+            appState.smartPasteFromClipboard()
+            activateWindow()
+        }
+
+        Divider()
+
+        Button("快速生成并复制 UUID") {
+            copyText(UUID().uuidString.lowercased())
+        }
+        Button("快速生成并复制强密码 (16位)") {
+            copyText(generateQuickPassword(length: 16))
+        }
+
+        if !appState.favorites.isEmpty {
+            Divider()
+            ForEach(appState.favorites) { tool in
+                Button {
+                    appState.select(tool)
+                    activateWindow()
+                } label: {
+                    Label(tool.title, systemImage: tool.icon)
+                }
+            }
+        }
+
+        Divider()
+
+        Menu("全部工具") {
+            ForEach(Tool.allCases) { tool in
+                Button {
+                    appState.select(tool)
+                    activateWindow()
+                } label: {
+                    Label(tool.title, systemImage: tool.icon)
+                }
+            }
+        }
+
+        Divider()
+
+        Button("退出手边") {
+            NSApp.terminate(nil)
+        }
+        .keyboardShortcut("q", modifiers: .command)
+    }
+
+    private func activateWindow() {
+        openWindow(id: "main")
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func generateQuickPassword(length: Int) -> String {
+        let classes = [
+            Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+            Array("abcdefghijklmnopqrstuvwxyz"),
+            Array("0123456789"),
+            Array("!@#$%^&*()-_=+[]{}<>?/~")
+        ]
+        let pool = classes.flatMap { $0 }
+        var chars: [Character] = classes.map { $0[secureRandomInt(below: $0.count)] }
+        while chars.count < length {
+            chars.append(pool[secureRandomInt(below: pool.count)])
+        }
+        for i in stride(from: chars.count - 1, to: 0, by: -1) {
+            chars.swapAt(i, secureRandomInt(below: i + 1))
+        }
+        return String(chars)
     }
 }
 

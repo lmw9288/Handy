@@ -39,6 +39,9 @@ struct JSONToolView: View {
                 Button("去转义并格式化") { unescapeAndPretty() }
                     .help("先去掉外层引号与转义，再格式化内部 JSON")
 
+                Button("一键修复") { repairAndPretty() }
+                    .help("移除 // 与 /* */ 注释、尾随逗号，并将中文引号替换为标准双引号")
+
                 if mode == .pretty {
                     Divider().frame(height: 18)
                     Toggle("键名排序", isOn: $sortKeys)
@@ -248,6 +251,103 @@ struct JSONToolView: View {
         let caretPad = (start > 0 ? 1 : 0) + (ci - start)
         let snippet = slice + "\n" + String(repeating: " ", count: max(0, caretPad)) + "^"
         return ("第 \(li + 1) 行第 \(ci + 1) 列 — \(detail)", snippet)
+    }
+
+    private func repairAndPretty() {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            statusIsError = true; status = "✗ 请输入需要修复的 JSON"
+            return
+        }
+        let repaired = Self.repairJSON(trimmed)
+        input = repaired
+        mode = .pretty
+        process()
+        if !statusIsError {
+            status = "✓ 已修复常见问题并格式化 · " + status.replacingOccurrences(of: "✓ 有效 JSON · ", with: "")
+        }
+    }
+
+    /// 宽松修复 JSON：替换中文弯引号、移除字符串外的 // 与 /* */ 注释、移除尾随逗号
+    private static func repairJSON(_ raw: String) -> String {
+        // 1. 弯引号转标准引号
+        var s = raw
+            .replacingOccurrences(of: "“", with: "\"")
+            .replacingOccurrences(of: "”", with: "\"")
+            .replacingOccurrences(of: "‘", with: "'")
+            .replacingOccurrences(of: "’", with: "'")
+
+        // 2. 状态机移除字符串外的注释
+        var noComments = ""
+        noComments.reserveCapacity(s.count)
+        let chars = Array(s)
+        var i = 0
+        var inString = false
+        var escaped = false
+        while i < chars.count {
+            let c = chars[i]
+            if inString {
+                noComments.append(c)
+                if escaped {
+                    escaped = false
+                } else if c == "\\" {
+                    escaped = true
+                } else if c == "\"" {
+                    inString = false
+                }
+                i += 1
+            } else if c == "\"" {
+                inString = true
+                noComments.append(c)
+                i += 1
+            } else if c == "/" && i + 1 < chars.count && chars[i + 1] == "/" {
+                i += 2
+                while i < chars.count && chars[i] != "\n" { i += 1 }
+            } else if c == "/" && i + 1 < chars.count && chars[i + 1] == "*" {
+                i += 2
+                while i + 1 < chars.count && !(chars[i] == "*" && chars[i + 1] == "/") { i += 1 }
+                i = min(i + 2, chars.count)
+            } else {
+                noComments.append(c)
+                i += 1
+            }
+        }
+        s = noComments
+
+        // 3. 移除字符串外的尾随逗号（, 后仅跟空白与 } 或 ]）
+        var cleaned = ""
+        cleaned.reserveCapacity(s.count)
+        let c2 = Array(s)
+        i = 0
+        inString = false
+        escaped = false
+        while i < c2.count {
+            let c = c2[i]
+            if inString {
+                cleaned.append(c)
+                if escaped { escaped = false }
+                else if c == "\\" { escaped = true }
+                else if c == "\"" { inString = false }
+                i += 1
+            } else if c == "\"" {
+                inString = true
+                cleaned.append(c)
+                i += 1
+            } else if c == "," {
+                var j = i + 1
+                while j < c2.count && c2[j].isWhitespace { j += 1 }
+                if j < c2.count && (c2[j] == "}" || c2[j] == "]") {
+                    i += 1
+                    continue
+                }
+                cleaned.append(c)
+                i += 1
+            } else {
+                cleaned.append(c)
+                i += 1
+            }
+        }
+        return cleaned
     }
 
     private func unescapeAndPretty() {

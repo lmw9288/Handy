@@ -187,11 +187,23 @@ struct TimestampToolView: View {
                                 .datePickerStyle(.field)
                                 .labelsHidden()
                             Button("设为此刻") {
-                                let d = Date()
-                                syncFromPicker(d)
+                                syncFromPicker(Date())
                             }
                             .buttonStyle(.bordered)
                         }
+                        HStack(spacing: 6) {
+                            Text("快捷偏移").font(.caption).foregroundStyle(.secondary)
+                            Button("今天 00:00") { syncFromPicker(startOfDay(pickedDate)) }
+                            Button("今天 23:59") { syncFromPicker(endOfDay(pickedDate)) }
+                            Button("−7 天") { syncFromPicker(pickedDate.addingTimeInterval(-7 * 86_400)) }
+                            Button("−1 天") { syncFromPicker(pickedDate.addingTimeInterval(-86_400)) }
+                            Button("+1 小时") { syncFromPicker(pickedDate.addingTimeInterval(3_600)) }
+                            Button("+1 天") { syncFromPicker(pickedDate.addingTimeInterval(86_400)) }
+                            Button("+7 天") { syncFromPicker(pickedDate.addingTimeInterval(7 * 86_400)) }
+                            Spacer()
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                         if !dateError.isEmpty {
                             Text(dateError).font(.callout).foregroundStyle(.red)
                         }
@@ -249,6 +261,19 @@ struct TimestampToolView: View {
                 parseDateString()
             }
         }
+    }
+
+    private func startOfDay(_ d: Date) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz.timeZone
+        return cal.startOfDay(for: d)
+    }
+
+    private func endOfDay(_ d: Date) -> Date {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz.timeZone
+        let start = cal.startOfDay(for: d)
+        return start.addingTimeInterval(86_399)
     }
 
     private func syncFromPicker(_ d: Date) {

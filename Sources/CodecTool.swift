@@ -191,6 +191,8 @@ struct CodecToolView: View {
                     HStack {
                         Text("JSON 视图").font(.caption).foregroundStyle(.secondary)
                         Spacer()
+                        SendToMenu(text: output, exclude: .codec)
+                            .font(.caption)
                         CopyButton(text: output).buttonStyle(.borderless).font(.caption)
                     }
                     MonoEditor(text: $output, placeholder: "参数 JSON", readOnly: true)

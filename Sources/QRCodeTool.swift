@@ -205,6 +205,8 @@ struct QRCodeToolView: View {
                                             CopyButton(text: item)
                                                 .buttonStyle(.bordered)
                                                 .controlSize(.small)
+                                            SendToMenu(text: item, exclude: .qr)
+                                                .font(.caption)
                                             if let url = URL(string: item),
                                                let scheme = url.scheme?.lowercased(),
                                                scheme == "http" || scheme == "https" {
