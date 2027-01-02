@@ -163,6 +163,8 @@ struct TextProcessToolView: View {
                     HStack {
                         Text("结果").font(.caption).foregroundStyle(.secondary)
                         Spacer()
+                        SendToMenu(text: output, exclude: .textProcess)
+                            .font(.caption)
                         Button("结果 → 输入") { input = output; output = "" }
                             .buttonStyle(.borderless).font(.caption)
                             .disabled(output.isEmpty)

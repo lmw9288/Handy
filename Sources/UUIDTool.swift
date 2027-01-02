@@ -32,6 +32,7 @@ struct UUIDToolView: View {
     @State private var maxValue = "100"
     @State private var randomInt = ""
     @State private var intError = ""
+    @State private var copiedUUIDFeedback = false
 
     private var formattedItems: [String] {
         rawUUIDs.map { uuid in
@@ -64,7 +65,17 @@ struct UUIDToolView: View {
                             Button {
                                 generateUUIDs()
                             } label: {
-                                Label("生成", systemImage: "arrow.triangle.2.circlepath")
+                                Label("重新生成", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            .buttonStyle(.bordered)
+                            Button {
+                                generateUUIDs()
+                                copyText(formattedItems.joined(separator: "\n"))
+                                copiedUUIDFeedback = true
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copiedUUIDFeedback = false }
+                            } label: {
+                                Label(copiedUUIDFeedback ? "已生成并复制" : "生成并复制",
+                                      systemImage: copiedUUIDFeedback ? "checkmark" : "doc.on.doc")
                             }
                             .buttonStyle(.borderedProminent)
                             CopyButton(text: formattedItems.joined(separator: "\n")).buttonStyle(.bordered)
@@ -144,6 +155,19 @@ struct UUIDToolView: View {
                                     .font(.system(size: 16, design: .monospaced).bold())
                                     .textSelection(.enabled)
                                 CopyButton(text: randomInt, compact: true).buttonStyle(.borderless)
+                            }
+                            Spacer()
+                        }
+                        HStack(spacing: 6) {
+                            Text("快捷范围").font(.caption).foregroundStyle(.secondary)
+                            ForEach([("0 ~ 1", "0", "1"), ("1 ~ 6", "1", "6"), ("1 ~ 100", "1", "100"), ("1000 ~ 9999", "1000", "9999")], id: \.0) { preset in
+                                Button(preset.0) {
+                                    minValue = preset.1
+                                    maxValue = preset.2
+                                    generateInt()
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
                             }
                             Spacer()
                         }

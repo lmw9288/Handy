@@ -219,6 +219,7 @@ enum SmartDetector {
 final class AppState: ObservableObject {
     private static let lastToolKey = "handy.lastTool"
     private static let favoritesKey = "handy.favorites"
+    private static let editorFontSizeKey = "handy.editorFontSize"
 
     @Published var selection: Tool {
         didSet {
@@ -232,6 +233,11 @@ final class AppState: ObservableObject {
             UserDefaults.standard.set(favorites.map(\.rawValue), forKey: Self.favoritesKey)
         }
     }
+    @Published var editorFontSize: CGFloat {
+        didSet {
+            UserDefaults.standard.set(Double(editorFontSize), forKey: Self.editorFontSizeKey)
+        }
+    }
     @Published var showQuickSwitcher = false
     @Published var clipboardHint: ClipboardHint?
     @Published var pendingNonce = 0
@@ -243,9 +249,19 @@ final class AppState: ObservableObject {
     init() {
         let savedTool = UserDefaults.standard.string(forKey: Self.lastToolKey).flatMap(Tool.init(rawValue:)) ?? .json
         let savedFavs = (UserDefaults.standard.stringArray(forKey: Self.favoritesKey) ?? []).compactMap(Tool.init(rawValue:))
+        let savedFont = UserDefaults.standard.double(forKey: Self.editorFontSizeKey)
         self.selection = savedTool
         self.visitedTools = [savedTool]
         self.favorites = savedFavs
+        self.editorFontSize = (savedFont >= 10 && savedFont <= 24) ? CGFloat(savedFont) : 12.5
+    }
+
+    func adjustEditorFontSize(delta: CGFloat) {
+        editorFontSize = min(max(editorFontSize + delta, 10), 22)
+    }
+
+    func resetEditorFontSize() {
+        editorFontSize = 12.5
     }
 
     func select(_ tool: Tool) {
@@ -380,6 +396,35 @@ struct PasteButton: View {
     }
 }
 
+/// 跨工具流转菜单：把当前结果一键发送到另一个工具继续处理
+struct SendToMenu: View {
+    @EnvironmentObject private var appState: AppState
+    let text: String
+    var exclude: Tool? = nil
+
+    private let targets: [Tool] = [
+        .json, .codec, .hash, .jwt, .timestamp, .baseConvert, .regex, .diff, .textProcess, .qr, .color
+    ]
+
+    var body: some View {
+        Menu {
+            ForEach(targets.filter { $0 != exclude }) { tool in
+                Button {
+                    appState.sendInput(text, to: tool)
+                } label: {
+                    Label(tool.title, systemImage: tool.icon)
+                }
+            }
+        } label: {
+            Label("发送到", systemImage: "arrowshape.turn.up.right")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .disabled(text.isEmpty)
+        .help("将此内容发送到其他工具继续处理")
+    }
+}
+
 // MARK: - 原生文本编辑器
 
 /// 基于 NSTextView 的等宽编辑器。
@@ -444,6 +489,9 @@ struct MonoTextView: NSViewRepresentable {
         guard let tv = scroll.documentView as? NSTextView else { return }
         context.coordinator.parent = self
         tv.isEditable = !readOnly
+        if tv.font?.pointSize != fontSize {
+            tv.font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        }
         // 只在外部真的改了文本时回写，避免打断光标与输入法组字
         if tv.string != text {
             let sel = tv.selectedRange()
@@ -465,18 +513,19 @@ struct MonoTextView: NSViewRepresentable {
     }
 }
 
-/// 等宽字体输入/输出编辑器，带占位提示与边框
+/// 等宽字体输入/输出编辑器，带占位提示与边框，支持全局字号缩放
 struct MonoEditor: View {
+    @EnvironmentObject private var appState: AppState
     @Binding var text: String
     var placeholder: String = ""
     var readOnly: Bool = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            MonoTextView(text: $text, readOnly: readOnly)
+            MonoTextView(text: $text, readOnly: readOnly, fontSize: appState.editorFontSize)
             if text.isEmpty && !placeholder.isEmpty {
                 Text(placeholder)
-                    .font(.system(size: 12.5, design: .monospaced))
+                    .font(.system(size: appState.editorFontSize, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 9)

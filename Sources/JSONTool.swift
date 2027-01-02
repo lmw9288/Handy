@@ -16,6 +16,7 @@ struct JSONToolView: View {
     @State private var mode: Mode = .pretty
     @State private var status = ""
     @State private var statusIsError = false
+    @State private var errorSnippet = ""
     @State private var sortKeys = false
     @State private var indentUnit = "  "
     @State private var looksEscapedJSON = false
@@ -54,7 +55,7 @@ struct JSONToolView: View {
 
                 Spacer()
                 Button("清空") {
-                    input = ""; output = ""; status = ""; looksEscapedJSON = false
+                    input = ""; output = ""; status = ""; errorSnippet = ""; looksEscapedJSON = false
                 }
             }
             .buttonStyle(.bordered)
@@ -89,6 +90,8 @@ struct JSONToolView: View {
                     HStack {
                         Text("结果").font(.caption).foregroundStyle(.secondary)
                         Spacer()
+                        SendToMenu(text: output, exclude: .json)
+                            .font(.caption)
                         Button("结果 → 输入") {
                             input = output
                         }
@@ -101,10 +104,23 @@ struct JSONToolView: View {
             }
 
             if !status.isEmpty {
-                Text(status)
-                    .font(.callout)
-                    .foregroundStyle(statusIsError ? Color.red : Color.green)
-                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(status)
+                        .font(.callout)
+                        .foregroundStyle(statusIsError ? Color.red : Color.green)
+                        .textSelection(.enabled)
+                    if statusIsError && !errorSnippet.isEmpty {
+                        Text(errorSnippet)
+                            .font(.system(size: 11.5, design: .monospaced))
+                            .foregroundStyle(.red)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .textSelection(.enabled)
+                    }
+                }
             }
         }
         .padding(16)
@@ -126,6 +142,7 @@ struct JSONToolView: View {
 
     private func process() {
         looksEscapedJSON = false
+        errorSnippet = ""
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             output = ""
@@ -184,8 +201,53 @@ struct JSONToolView: View {
             statusIsError = true
             let nsErr = error as NSError
             let detail = (nsErr.userInfo[NSDebugDescriptionErrorKey] as? String) ?? error.localizedDescription
-            status = "✗ 解析失败：\(detail)"
+            let formatted = formatJSONError(detail: detail, source: trimmed)
+            status = "✗ 解析失败：\(formatted.message)"
+            errorSnippet = formatted.snippet
         }
+    }
+
+    /// 将 JSONSerialization 的 "around line X, column Y" 或 "around character N" 转成中文定位与指示片段
+    private func formatJSONError(detail: String, source: String) -> (message: String, snippet: String) {
+        let lines = source.components(separatedBy: "\n")
+        var lineIdx: Int?
+        var colIdx: Int?
+
+        if let re = try? NSRegularExpression(pattern: #"line\s+(\d+),\s*column\s+(\d+)"#, options: .caseInsensitive),
+           let m = re.firstMatch(in: detail, range: NSRange(location: 0, length: (detail as NSString).length)) {
+            let ns = detail as NSString
+            lineIdx = max(0, (Int(ns.substring(with: m.range(at: 1))) ?? 1) - 1)
+            colIdx = max(0, (Int(ns.substring(with: m.range(at: 2))) ?? 1) - 1)
+        } else if let re = try? NSRegularExpression(pattern: #"character\s+(\d+)"#, options: .caseInsensitive),
+                  let m = re.firstMatch(in: detail, range: NSRange(location: 0, length: (detail as NSString).length)) {
+            let ns = detail as NSString
+            let offset = Int(ns.substring(with: m.range(at: 1))) ?? 0
+            var remain = offset
+            for (i, l) in lines.enumerated() {
+                if remain <= l.count {
+                    lineIdx = i
+                    colIdx = remain
+                    break
+                }
+                remain -= (l.count + 1)
+            }
+        }
+
+        guard let li = lineIdx, lines.indices.contains(li) else {
+            return (detail, "")
+        }
+        let ci = min(colIdx ?? 0, lines[li].count)
+        let lineText = lines[li]
+        // 超长单行时截取错误点前后片段
+        let window = 36
+        let start = max(0, ci - window)
+        let end = min(lineText.count, ci + window)
+        let sIdx = lineText.index(lineText.startIndex, offsetBy: start)
+        let eIdx = lineText.index(lineText.startIndex, offsetBy: end)
+        let slice = (start > 0 ? "…" : "") + String(lineText[sIdx..<eIdx]) + (end < lineText.count ? "…" : "")
+        let caretPad = (start > 0 ? 1 : 0) + (ci - start)
+        let snippet = slice + "\n" + String(repeating: " ", count: max(0, caretPad)) + "^"
+        return ("第 \(li + 1) 行第 \(ci + 1) 列 — \(detail)", snippet)
     }
 
     private func unescapeAndPretty() {

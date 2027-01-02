@@ -22,6 +22,7 @@ struct DiffToolView: View {
     @State private var editorsCollapsed = false
     @State private var summary = ""
     @State private var truncated = false
+    @State private var eolNormalized = false
     @State private var debouncer = Debouncer()
     @State private var requestID = 0
     @State private var isComputing = false
@@ -115,6 +116,10 @@ struct DiffToolView: View {
 
             HStack {
                 Text("差异结果").font(.caption).foregroundStyle(.secondary)
+                if eolNormalized {
+                    Text("（已自动统一 CRLF / LF 行尾）")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if truncated {
                     Text("（内容过长，仅比对前 \(lineLimit) 行）")
                         .font(.caption).foregroundStyle(.orange)
@@ -151,11 +156,11 @@ struct DiffToolView: View {
                                     .frame(width: 14)
                                 if let attr = row.attributed {
                                     Text(attr)
-                                        .font(.system(size: 12.5, design: .monospaced))
+                                        .font(.system(size: appState.editorFontSize, design: .monospaced))
                                         .textSelection(.enabled)
                                 } else {
                                     Text(row.text.isEmpty ? " " : row.text)
-                                        .font(.system(size: 12.5, design: .monospaced))
+                                        .font(.system(size: appState.editorFontSize, design: .monospaced))
                                         .textSelection(.enabled)
                                 }
                                 Spacer(minLength: 0)
@@ -215,11 +220,11 @@ struct DiffToolView: View {
             let a = left, b = right
             let iw = ignoreWhitespace, ic = ignoreCase
             guard !(a.isEmpty && b.isEmpty) else {
-                allRows = []; summary = ""; truncated = false
+                allRows = []; summary = ""; truncated = false; eolNormalized = false
                 return
             }
             isComputing = true
-            var payload: (rows: [Row], summary: String, truncated: Bool)? = nil
+            var payload: (rows: [Row], summary: String, truncated: Bool, eolNormalized: Bool)? = nil
             computeInBackground({
                 payload = Self.diff(a: a, b: b, ignoreWhitespace: iw, ignoreCase: ic, limit: self.lineLimit)
             }, completion: {
@@ -227,6 +232,7 @@ struct DiffToolView: View {
                 allRows = p.rows
                 summary = p.summary
                 truncated = p.truncated
+                eolNormalized = p.eolNormalized
                 isComputing = false
             })
         }
@@ -264,10 +270,16 @@ struct DiffToolView: View {
     }
 
     static func diff(a: String, b: String, ignoreWhitespace: Bool, ignoreCase: Bool, limit: Int)
-        -> (rows: [Row], summary: String, truncated: Bool) {
+        -> (rows: [Row], summary: String, truncated: Bool, eolNormalized: Bool) {
 
-        var aLines = a.components(separatedBy: "\n")
-        var bLines = b.components(separatedBy: "\n")
+        let aHasCRLF = a.contains("\r")
+        let bHasCRLF = b.contains("\r")
+        let eolNormalized = aHasCRLF != bHasCRLF
+        let aClean = aHasCRLF ? a.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") : a
+        let bClean = bHasCRLF ? b.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") : b
+
+        var aLines = aClean.components(separatedBy: "\n")
+        var bLines = bClean.components(separatedBy: "\n")
         var truncated = false
         if aLines.count > limit { aLines = Array(aLines.prefix(limit)); truncated = true }
         if bLines.count > limit { bLines = Array(bLines.prefix(limit)); truncated = true }
@@ -378,7 +390,7 @@ struct DiffToolView: View {
             }
         }
 
-        return (out, added == 0 && removed == 0 ? "两侧一致" : "+\(added)  −\(removed)", truncated)
+        return (out, added == 0 && removed == 0 ? "两侧一致" : "+\(added)  −\(removed)", truncated, eolNormalized)
     }
 
     private func plainTextResult() -> String {

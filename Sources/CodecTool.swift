@@ -112,6 +112,8 @@ struct CodecToolView: View {
                         HStack {
                             Text("结果").font(.caption).foregroundStyle(.secondary)
                             Spacer()
+                            SendToMenu(text: output, exclude: .codec)
+                                .font(.caption)
                             CopyButton(text: output).buttonStyle(.borderless).font(.caption)
                         }
                         MonoEditor(text: $output, placeholder: "处理结果", readOnly: true)

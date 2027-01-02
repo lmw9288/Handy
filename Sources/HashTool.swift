@@ -2,6 +2,30 @@ import SwiftUI
 import CryptoKit
 import UniformTypeIdentifiers
 
+/// IEEE 802.3 CRC32（支持分块流式计算）
+private struct CRC32Hasher {
+    private static let table: [UInt32] = (0..<256).map { i -> UInt32 in
+        var c = UInt32(i)
+        for _ in 0..<8 {
+            c = (c & 1) == 1 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1)
+        }
+        return c
+    }
+
+    private var crc: UInt32 = 0xFFFFFFFF
+
+    mutating func update(data: Data) {
+        for byte in data {
+            let idx = Int((crc ^ UInt32(byte)) & 0xFF)
+            crc = Self.table[idx] ^ (crc >> 8)
+        }
+    }
+
+    func finalize() -> UInt32 {
+        return crc ^ 0xFFFFFFFF
+    }
+}
+
 struct HashToolView: View {
     struct HashItem: Identifiable {
         let name: String
@@ -116,9 +140,6 @@ struct HashToolView: View {
                         )
                 }
             }
-            .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
-                handleDrop(providers)
-            }
 
             if fileURL == nil {
                 HStack(spacing: 8) {
@@ -195,6 +216,14 @@ struct HashToolView: View {
             Spacer()
         }
         .padding(16)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.accentColor, lineWidth: isTargeted ? 2 : 0)
+                .padding(4)
+        )
+        .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
+            handleDrop(providers)
+        }
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data], allowsMultipleSelection: false) { res in
             if case .success(let urls) = res, let url = urls.first {
                 loadFile(url)
@@ -237,7 +266,12 @@ struct HashToolView: View {
         guard !input.isEmpty else { results = []; return }
         let data = Data(input.utf8)
 
+        var crc = CRC32Hasher()
+        crc.update(data: data)
+        let crcHex = String(format: "%08x", crc.finalize())
+
         var items: [HashItem] = [
+            HashItem(name: "CRC32", value: uppercase ? crcHex.uppercased() : crcHex),
             HashItem(name: "MD5", value: formatDigest(Insecure.MD5.hash(data: data))),
             HashItem(name: "SHA-1", value: formatDigest(Insecure.SHA1.hash(data: data))),
             HashItem(name: "SHA-256", value: formatDigest(SHA256.hash(data: data))),
@@ -283,6 +317,7 @@ struct HashToolView: View {
             do {
                 let handle = try FileHandle(forReadingFrom: url)
                 defer { try? handle.close() }
+                var crc = CRC32Hasher()
                 var md5 = Insecure.MD5()
                 var sha1 = Insecure.SHA1()
                 var sha256 = SHA256()
@@ -290,6 +325,7 @@ struct HashToolView: View {
                 let chunkSize = 1024 * 1024
                 var total = 0
                 while let chunk = try handle.read(upToCount: chunkSize), !chunk.isEmpty {
+                    crc.update(data: chunk)
                     md5.update(data: chunk)
                     sha1.update(data: chunk)
                     sha256.update(data: chunk)
@@ -300,8 +336,10 @@ struct HashToolView: View {
                     let s = d.map { String(format: "%02x", $0) }.joined()
                     return upper ? s.uppercased() : s
                 }
+                let crcHex = String(format: "%08x", crc.finalize())
                 computedSize = total
                 computedItems = [
+                    HashItem(name: "CRC32", value: upper ? crcHex.uppercased() : crcHex),
                     HashItem(name: "MD5", value: fmt(md5.finalize())),
                     HashItem(name: "SHA-1", value: fmt(sha1.finalize())),
                     HashItem(name: "SHA-256", value: fmt(sha256.finalize())),

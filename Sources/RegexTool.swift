@@ -100,7 +100,7 @@ struct RegexToolView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     ScrollView {
                         Text(highlighted)
-                            .font(.system(size: 12.5, design: .monospaced))
+                            .font(.system(size: appState.editorFontSize, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(8)
@@ -129,7 +129,7 @@ struct RegexToolView: View {
                     Text("替换结果").font(.caption).foregroundStyle(.secondary)
                     ScrollView {
                         Text(replacedText.isEmpty ? "（结果为空）" : replacedText)
-                            .font(.system(size: 12.5, design: .monospaced))
+                            .font(.system(size: appState.editorFontSize, design: .monospaced))
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(8)
@@ -146,6 +146,8 @@ struct RegexToolView: View {
                     HStack {
                         Text("匹配明细（\(matches.count) 处）").font(.caption).foregroundStyle(.secondary)
                         Spacer()
+                        SendToMenu(text: allMatchesText, exclude: .regex)
+                            .font(.caption)
                         CopyButton(text: allMatchesText, label: "复制全部匹配")
                             .buttonStyle(.borderless).font(.caption)
                         CopyButton(text: uniqueMatchesText, label: "去重复制")

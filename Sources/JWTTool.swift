@@ -91,6 +91,8 @@ struct JWTToolView: View {
                     HStack {
                         Text("Payload").font(.caption).foregroundStyle(.secondary)
                         Spacer()
+                        SendToMenu(text: payloadText, exclude: .jwt)
+                            .font(.caption)
                         CopyButton(text: payloadText).buttonStyle(.borderless).font(.caption)
                     }
                     MonoEditor(text: $payloadText, placeholder: "解码后的 payload", readOnly: true)

@@ -31,6 +31,23 @@ struct HandyApp: App {
                     }
                     .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: .command)
                 }
+
+                Divider()
+
+                Button("增大编辑器字号") {
+                    appState.adjustEditorFontSize(delta: 1)
+                }
+                .keyboardShortcut("=", modifiers: .command)
+
+                Button("减小编辑器字号") {
+                    appState.adjustEditorFontSize(delta: -1)
+                }
+                .keyboardShortcut("-", modifiers: .command)
+
+                Button("重置编辑器字号") {
+                    appState.resetEditorFontSize()
+                }
+                .keyboardShortcut("0", modifiers: .command)
             }
         }
     }
@@ -84,7 +101,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .textProcess: return "大小写 · 命名转换 · 排序去重 · 前后缀 · 统计"
         case .qr:          return "二维码生成与图片识别"
         case .color:       return "HEX · RGB · HSL 互转，含 Alpha 与对比度预览"
-        case .password:    return "加密级随机 · 实时生成 · 强度评估"
+        case .password:    return "加密级随机 · 实时预览 · 强度评估 · 历史记录"
         case .uuid:        return "UUID v4 · 短 ID · 随机整数"
         }
     }
